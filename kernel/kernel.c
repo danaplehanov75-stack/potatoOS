@@ -1,15 +1,17 @@
 
 /*
- * potatoOS Kernel
- * Version 0.1
+ * potatoOS Kernel v0.1
+ * Basic command-line interface
  */
 
-typedef unsigned char  u8;
+#include "keyboard.h"
+
+typedef unsigned char u8;
 typedef unsigned short u16;
-typedef unsigned int   u32;
+typedef unsigned int u32;
 
 #define VGA_MEMORY ((volatile u16*)0xB8000)
-#define VGA_WIDTH  80
+#define VGA_WIDTH 80
 #define VGA_HEIGHT 25
 
 #define COLOR_WHITE 0x0F
@@ -18,16 +20,9 @@ typedef unsigned int   u32;
 
 static u32 cursor_x = 0;
 static u32 cursor_y = 0;
-static u8 current_color = COLOR_WHITE;
+static u8 color = COLOR_WHITE;
 
-static void terminal_clear(void)
-{
-    for (u32 i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
-        VGA_MEMORY[i] = (u16)' ' | ((u16)current_color << 8);
-
-    cursor_x = 0;
-    cursor_y = 0;
-}
+/* Terminal */
 
 static void terminal_scroll(void)
 {
@@ -38,21 +33,27 @@ static void terminal_scroll(void)
 
     for (u32 x = 0; x < VGA_WIDTH; x++)
         VGA_MEMORY[(VGA_HEIGHT - 1) * VGA_WIDTH + x] =
-            (u16)' ' | ((u16)current_color << 8);
+            ' ' | ((u16)color << 8);
 
     cursor_y = VGA_HEIGHT - 1;
 }
 
-static void terminal_putchar(char c)
+static void putchar(char c)
 {
     if (c == '\n') {
         cursor_x = 0;
         cursor_y++;
-    } else if (c == '\r') {
-        cursor_x = 0;
-    } else {
+    }
+    else if (c == '\b') {
+        if (cursor_x > 0) {
+            cursor_x--;
+            VGA_MEMORY[cursor_y * VGA_WIDTH + cursor_x] =
+                ' ' | ((u16)color << 8);
+        }
+    }
+    else {
         VGA_MEMORY[cursor_y * VGA_WIDTH + cursor_x] =
-            (u16)c | ((u16)current_color << 8);
+            (u16)c | ((u16)color << 8);
 
         cursor_x++;
 
@@ -66,44 +67,148 @@ static void terminal_putchar(char c)
         terminal_scroll();
 }
 
-static void terminal_write(const char* str)
+static void print(const char* text)
 {
-    while (*str)
-        terminal_putchar(*str++);
+    while (*text)
+        putchar(*text++);
 }
 
-static void terminal_set_color(u8 color)
+static void clear_screen(void)
 {
-    current_color = color;
+    cursor_x = 0;
+    cursor_y = 0;
+
+    for (u32 i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
+        VGA_MEMORY[i] = ' ' | ((u16)COLOR_WHITE << 8);
 }
+
+/* String comparison */
+
+static int string_equal(const char* a, const char* b)
+{
+    while (*a && *b) {
+        if (*a != *b)
+            return 0;
+
+        a++;
+        b++;
+    }
+
+    return *a == *b;
+}
+
+/* Commands */
+
+static void command_help(void)
+{
+    print("Available commands:\n");
+    print(" help    - Show commands\n");
+    print(" clear   - Clear screen\n");
+    print(" about   - About potatoOS\n");
+    print(" version - Show version\n");
+}
+
+static void command_about(void)
+{
+    print("potatoOS is a hobby operating system.\n");
+    print("Built from scratch with C and Assembly.\n");
+}
+
+static void command_version(void)
+{
+    print("potatoOS version 0.1\n");
+    print("Architecture: x86 (32-bit)\n");
+}
+
+/* Command processor */
+
+static void execute_command(const char* command)
+{
+    if (string_equal(command, "help"))
+        command_help();
+
+    else if (string_equal(command, "clear"))
+        clear_screen();
+
+    else if (string_equal(command, "about"))
+        command_about();
+
+    else if (string_equal(command, "version"))
+        command_version();
+
+    else if (command[0] == 0)
+        return;
+
+    else {
+        print("Unknown command: ");
+        print(command);
+        putchar('\n');
+        print("Type 'help' for commands.\n");
+    }
+}
+
+/* Shell */
+
+static void shell(void)
+{
+    char command[128];
+    u32 length = 0;
+
+    print("\npotatoOS> ");
+
+    while (1) {
+        if (!keyboard_has_input())
+            continue;
+
+        char c = keyboard_getchar();
+
+        if (!c)
+            continue;
+
+        if (c == '\n') {
+            putchar('\n');
+            command[length] = 0;
+
+            execute_command(command);
+
+            length = 0;
+            print("\npotatoOS> ");
+        }
+        else if (c == '\b') {
+            if (length > 0) {
+                length--;
+                putchar('\b');
+            }
+        }
+        else if (length < sizeof(command) - 1) {
+            command[length++] = c;
+            putchar(c);
+        }
+    }
+}
+
+/* Kernel entry */
 
 void kernel_main(void)
 {
-    terminal_clear();
+    clear_screen();
 
-    terminal_set_color(COLOR_GREEN);
-    terminal_write("potatoOS v0.1\n");
+    color = COLOR_GREEN;
+    print("potatoOS v0.1\n");
 
-    terminal_set_color(COLOR_WHITE);
-    terminal_write("==============================\n");
-    terminal_write("Custom operating system\n");
-    terminal_write("Kernel initialized!\n\n");
+    color = COLOR_WHITE;
+    print("==============================\n");
+    print("Welcome to potatoOS!\n");
+    print("Kernel initialized.\n");
 
-    terminal_set_color(COLOR_GREEN);
-    terminal_write("[ OK ] VGA terminal ready\n");
+    color = COLOR_GREEN;
+    print("[ OK ] Terminal ready\n");
+    print("[ OK ] Keyboard polling ready\n");
 
-    terminal_set_color(COLOR_WHITE);
-    terminal_write("[ OK ] Kernel running\n");
-    terminal_write("[ .. ] Memory manager: pending\n");
-    terminal_write("[ .. ] Keyboard driver: pending\n");
-    terminal_write("[ .. ] Filesystem: pending\n\n");
+    color = COLOR_WHITE;
+    print("\nType 'help' to see commands.\n");
 
-    terminal_set_color(COLOR_RED);
-    terminal_write("potatoOS is under development!\n");
+    keyboard_init();
 
-    terminal_set_color(COLOR_WHITE);
-
-    for (;;)
-        __asm__ volatile ("hlt");
+    shell();
 }
-
